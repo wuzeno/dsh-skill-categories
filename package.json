@@ -1,6 +1,6 @@
 {
   "name": "dsh-skill-categories",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Unified DSH skill center with skill management, custom categories, tags and post-import classification.",
   "type": "module",
   "repository": {

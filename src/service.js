@@ -45,6 +45,12 @@ export class SkillCategoriesService {
     this.tail = Promise.resolve(); this.epoch = 0; this.observations = new Map();
   }
   invalidate() { this.epoch++; }
+  // The composer already obtains available skills from the active session.
+  // Read only committed labels; never scan presets or advance the discovery baseline here.
+  pickerMetadata() {
+    const { revision, categories, assignments } = this.state;
+    return clone({ revision, categories, assignments });
+  }
   run(task) {
     const result = this.tail.then(task);
     this.tail = result.catch(() => {});

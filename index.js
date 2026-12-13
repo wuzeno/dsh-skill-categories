@@ -19,8 +19,9 @@ export async function apply(ctx, config) {
   // Events only invalidate. A request/poll is the authoritative discovery boundary, never an event payload.
   ctx.on('skills/change', () => service.invalidate());
   ctx.effect(() => async () => { await service.tail; await domain.close(); }, 'skill-categories.state');
-  ctx.effect(() => ctx.connection.fetch.register({ path: API_PATH, methods: ['POST'], requestBody: 'streaming',
-    fetch: createFetchHandler(service, ctx.connection) }), 'skill-categories.http');
+  const authentication = ctx.get?.('connection.authentication');
+  ctx.effect(() => ctx.connection.fetch.register({ path: API_PATH, methods: ['POST', 'GET'], requestBody: 'streaming',
+    fetch: createFetchHandler(service, ctx.connection, authentication) }), 'skill-categories.http');
   // The original plugin must be disabled before this integrated host is activated.
   // Its unchanged guard and ctx.effect disposers own the explorer route lifecycle.
   await applySkillExplorer(ctx, config);

@@ -12,7 +12,7 @@ Once a skill collection grows, remembering what a skill does is easier than reme
 
 *Feature illustration, not a screenshot of the running application.*
 
-> **Preview · 0.4.0**
+> **Preview · 0.4.1** · Fixes Desktop category reads on DSH 0.3.0-rc.1. Search and insert session skills by name even when category metadata is unavailable.
 >
 > The build, automated tests, and a standalone browser fixture have been checked. Full acceptance testing in an authenticated DSH host is still incomplete. Try it with test skills first and back up important data. See the compatibility and validation sections below.
 

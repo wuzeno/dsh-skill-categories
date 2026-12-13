@@ -2,16 +2,38 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import {createFetchHandler} from '../src/http.js';
+import {SkillCategoriesService, initialState} from '../src/service.js';
+import {createPickerTools} from '../src/picker.js';
 const source=readFileSync(new URL('../client.js',import.meta.url),'utf8').replace("    return {\n      inject:['slots','locale','layout'],","    return { __test:{createController,explorer},\n      inject:['slots','locale','layout'],");
 const base=(extra={})=>({schemaVersion:1,revision:1,cwd:null,categories:[],assignments:{},settings:{promptOnNew:true},skills:[{name:'writer',description:'Writing'}],complete:true,baseline:true,known:['writer'],pending:[],workspaces:[],...extra});
-function harness(values=[]) {
+function harness(values=[],transport) {
  let module;const calls=[];let tick;const aborts=[];
  const document={baseURI:'http://127.0.0.1:19737/',hidden:false,hasFocus:()=>true,activeElement:null,querySelector:()=>null};
  const context={window:{__ModuleLoader__:{load(value){module=value;}}},document,URL,AbortController,Set,Map,console,setInterval(fn){tick=fn;return 1;},clearInterval(){tick=null;},fetch:async(url,options)=>{calls.push({url:String(url),options,body:JSON.parse(options.body)});aborts.push(options.signal);const next=values.shift()||base();return {ok:next.ok!==false,json:async()=>next.ok===false?next:{ok:true,value:next}};}};
+ if(transport) context.fetch=transport;
  vm.runInNewContext(source,context);const plugin=module.factory(name=>{assert.equal(name,'react');return {};});
  return {controller:plugin.__test.createController(),calls,document,tick:()=>tick?.(),aborts};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('Desktop picker reads only committed metadata and inserts an available skill without submitting',async()=>{
+ const cookie='dsh-desktop-session='+'D'.repeat(43);
+ const state=initialState();state.categories=[{id:'a',name:'写作'}];state.assignments={writer:{categoryId:'a',tags:['改稿']},hidden:{categoryId:'a',tags:[]}};
+ let scans=0,writes=0,admissions=0;
+ const service=new SkillCategoriesService({state,persist:async()=>{writes++;},skills:{snapshot(){scans++;}},workspaces(){throw Error('picker must not need workspace registry');}});
+ const handler=createFetchHandler(service,{admit(){throw Error('duplicate admission');}},{authenticate({headers}){admissions++;assert.equal(headers.cookie,cookie);return {peer:{principal:{kind:'owner'}}};}});
+ const h=harness([],async(url,options)=>{
+  assert.equal(url,'api/skill-categories');assert.equal(options.method,'GET');assert.equal(options.body,undefined);
+  return handler(new Request('http://localhost/'+url,{...options,headers:{...options.headers,cookie}}));
+ });
+ h.document.baseURI='dsh-app://app/';const meta=await h.controller.pickerMetadata();
+ assert.deepEqual(Object.keys(meta).sort(),['assignments','categories','revision']);
+ assert.equal(admissions,1);assert.equal(scans,0);assert.equal(writes,0);
+ const picker=createPickerTools();const results=picker.filterSkills([{name:'writer'},{name:'reader'}],meta,{category:'a',query:'改稿'});
+ assert.deepEqual(results,[{name:'writer'}]);let inserted='';
+ assert.ok(picker.insert({captureInsertion:()=>({start:0,end:0,draftRev:4}),insertText(text){inserted=text;return true;},submit:()=>assert.fail()},results[0].name));
+ assert.equal(inserted,'/writer ');h.controller.stop();
+});
 test('global requests use authenticated same-origin host route, cwd null and marker',async()=>{
  const h=harness();await h.controller.refresh();assert.equal(h.calls[0].url,'http://127.0.0.1:19737/api/skill-categories');assert.equal(h.calls[0].body.cwd,null);assert.equal(h.calls[0].options.credentials,'same-origin');assert.equal(h.calls[0].options.headers['X-DSH-Skill-Categories'],'1');h.controller.stop();
 });

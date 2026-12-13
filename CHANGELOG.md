@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — Preview
+
+- 修复 DSH 0.3.0-rc.1 桌面端登录校验与分类引用读取失败。分类加载失败时仍可搜索和插入会话技能。
+- Verify Desktop and Web logins. Read saved picker metadata without a full scan and keep session skills available if categories cannot load.
+
 ## 0.4.0 — Preview
 
 - 将分类整理与原技能列表合为一个「技能」页，保留创建、导入和按需编辑页签。

@@ -35,7 +35,7 @@ test('apply injects independent storage domain, browser fetch registration, inva
   assert.deepEqual(hostRoutes.map(route => route.path).sort(), Object.values(ROUTES).sort());
   assert.equal(new Set(hostRoutes.map(route => route.path)).size, hostRoutes.length, 'each explorer route is mounted exactly once');
   assert.equal(spec.name, 'skill_categories'); assert.equal(spec.version, 1); assert.deepEqual(spec.tables, {}); assert.deepEqual(saved, initialState());
-  assert.equal(registration.path, '/api/skill-categories'); assert.deepEqual(registration.methods, ['POST']); assert.equal(registration.requestBody, 'streaming'); assert.equal(scans, 0);
+  assert.equal(registration.path, '/api/skill-categories'); assert.deepEqual(registration.methods, ['POST', 'GET']); assert.equal(registration.requestBody, 'streaming'); assert.equal(scans, 0);
   const snapshot = async () => (await (await registration.fetch(new Request('http://host/api/skill-categories', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DSH-Skill-Categories': '1' }, body: '{"action":"snapshot"}' }))).json()).value;
   let value = await snapshot(); assert.equal(value.baseline, true); assert.deepEqual(value.pending, []); assert.equal(saved.catalogs.global.baseline, true);
   listeners.get('skills/change')({ names: ['fake'] }); assert.equal(scans, 1); assert.deepEqual(saved.catalogs.global.known, ['old']);

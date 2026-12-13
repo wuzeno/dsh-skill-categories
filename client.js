@@ -2142,7 +2142,11 @@ return createUnifiedTools;})())();
       async function request(action, payload={}) {
         const abort = new AbortController(); requests.add(abort);
         try {
-          const response = await fetch(new URL('api/skill-categories', document.baseURI), { method:'POST', credentials:'same-origin', cache:'no-store',headers:{'Content-Type':'application/json','X-DSH-Skill-Categories':'1'},body:JSON.stringify({action,...payload}),signal:abort.signal });
+          const url = new URL('api/skill-categories', document.baseURI);
+          const options = action === 'picker'
+            ? {method:'GET',headers:{'X-DSH-Skill-Categories':'1','X-DSH-Skill-View':'picker'}}
+            : {method:'POST',headers:{'Content-Type':'application/json','X-DSH-Skill-Categories':'1'},body:JSON.stringify({action,...payload})};
+          const response = await globalThis.fetch(url.protocol === 'dsh-app:' ? 'api/skill-categories' : url, { ...options, credentials:'same-origin', cache:'no-store', signal:abort.signal });
           let body; try { body=await response.json(); } catch { throw new Error('分类后端尚未就绪，请确认插件已启用后刷新。'); }
           if (!response.ok || !body.ok) { const e=new Error(body.error?.message || '操作失败，请重试。'); e.code=body.error?.code; throw e; }
           return body.value;
@@ -2213,7 +2217,7 @@ return createUnifiedTools;})())();
       }
       return {
         subscribe(fn) { listeners.add(fn); return ()=>listeners.delete(fn); },
-        getSnapshot:()=>state, refresh, mutate,
+        getSnapshot:()=>state, refresh, mutate, pickerMetadata:()=>request('picker'),
         async imported(report) {
           if(stopped)return;
           for(const outcome of report?.outcomes||[]) if(outcome.status==='imported' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(outcome.name) && !notified.has(outcome.name)) importedNames.add(outcome.name);
@@ -2293,27 +2297,31 @@ return createUnifiedTools;})())();
       const [data,setData]=useState(null),[error,setError]=useState(''),[query,setQuery]=useState(''),[category,setCategory]=useState('all'),[attempt,setAttempt]=useState(0);
       useEffect(()=>{
         const abort=new AbortController();let live=true;setData(null);setError('');
-        Promise.all([pickerTools.loadCatalog(services,sessionId,abort.signal),controller.refresh(null,true)]).then(([skills,snapshot])=>{
-          if(!live)return;if(!snapshot)throw new Error('分类信息读取失败，请重试。');setData({skills,snapshot});
+        Promise.all([pickerTools.loadCatalog(services,sessionId,abort.signal),controller.pickerMetadata().catch(e=>{
+          if(live&&e.name!=='AbortError')setError(`分类暂不可用，仍可按技能名称搜索和插入。${e.message}`);
+          return null;
+        })]).then(([skills,snapshot])=>{
+          if(!live)return;setData({skills,snapshot});
         }).catch(e=>{if(live&&e.name!=='AbortError')setError(e.message);});
         return()=>{live=false;abort.abort();};
       },[controller,services,sessionId,attempt]);
-      const snapshot=state.views['']||data?.snapshot;
+      const cached=state.views[''];
+      const snapshot=cached && cached.revision > (data?.snapshot?.revision ?? -1) ? cached : data?.snapshot;
       const categories=snapshot?.categories||[];
-      const selected=category==='all'||category==='uncategorized'||categories.some(c=>c.id===category)?category:'all';
+      const selected=snapshot && (category==='uncategorized'||categories.some(c=>c.id===category)) ? category : 'all';
       const rows=data?pickerTools.filterSkills(data.skills,snapshot,{category:selected,query}):[];
       const count=id=>data?pickerTools.filterSkills(data.skills,snapshot,{category:id}).length:0;
       function pick(skill){if(pickerTools.insert(inputActions,skill.name))onClose();else setError('未能插入：输入框可能正在发送或已切换。请关闭后重试，草稿未被覆盖。');}
       return h(Dialog,{title:'按分类引用技能',onClose,footer:h('p',{className:'sc-muted'},'只插入 /技能名称，不会自动发送。技能范围以当前会话为准。')},
         h('label',{className:'sc-field'},'搜索技能或分类',h('input',{autoFocus:true,value:query,onChange:e=>setQuery(e.target.value),placeholder:'搜索名称、描述、标签或分类名'})),
-        h('label',{className:'sc-field'},'筛选分类',h('select',{value:selected,onChange:e=>setCategory(e.target.value),disabled:!data},h('option',{value:'all'},`全部分类（${count('all')}）`),h('option',{value:'uncategorized'},`未分类（${count('uncategorized')}）`),categories.map(c=>h('option',{key:c.id,value:c.id},`${c.name}（${count(c.id)}）`)))),
-        error&&h('div',{role:'alert'},h('p',{className:'sc-danger'},error),!data&&h(Button,{onClick:()=>setAttempt(n=>n+1)},'重试')),
+        h('label',{className:'sc-field'},'筛选分类',h('select',{value:selected,onChange:e=>setCategory(e.target.value),disabled:!data||!snapshot},h('option',{value:'all'},`全部技能（${count('all')}）`),snapshot&&h('option',{value:'uncategorized'},`未分类（${count('uncategorized')}）`),categories.map(c=>h('option',{key:c.id,value:c.id},`${c.name}（${count(c.id)}）`)))),
+        error&&h('div',{role:'alert'},h('p',{className:'sc-danger'},error),h(Button,{onClick:()=>setAttempt(n=>n+1)},'重试')),
         !data&&!error&&h('p',{role:'status'},'正在读取当前会话的技能与分类…'),
         data&&h('p',{className:'sc-muted',role:'status'},`找到 ${rows.length} 个技能${rows.length>200?'，先显示 200 个，请继续搜索缩小范围':''}`),
         data&&!rows.length&&h('p',{className:'sc-muted'},data.skills.length?'没有匹配的技能，试试其他分类或关键词。':'当前会话没有可引用技能。'),
         data&&h('div',{className:'sc-picker-results'},rows.slice(0,200).map(skill=>{
-          const assignment=Object.hasOwn(snapshot.assignments,skill.name)?snapshot.assignments[skill.name]:undefined;
-          const label=categories.find(c=>c.id===assignment?.categoryId)?.name||'未分类';
+          const assignment=Object.hasOwn(snapshot?.assignments||{},skill.name)?snapshot.assignments[skill.name]:undefined;
+          const label=snapshot ? categories.find(c=>c.id===assignment?.categoryId)?.name||'未分类' : '分类未知';
           return h(Button,{key:skill.name,className:'sc-picker-skill',onClick:()=>pick(skill)},h('strong',null,skill.name),h('span',{className:'sc-label'},label),skill.modelInvocable===false&&h('span',{className:'sc-label'},'仅用户调用'),h('span',{className:'sc-muted sc-picker-desc'},skill.description||'暂无描述'));
         })));
     }
